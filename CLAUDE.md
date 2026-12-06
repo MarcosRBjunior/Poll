@@ -3,7 +3,7 @@
 App web full-stack: o administrador cria pesquisas sem código, qualquer pessoa responde por link e os resultados viram gráficos, números e um painel de tendências por grupo de pesquisas. Tema inicial: ferramentas JavaScript favoritas e entretenimento.
 
 - Especificação completa: `docs/spec.md`. Os IDs citados aqui (RF, RN, US, D) estão definidos lá.
-- Fase atual: **9 — Endurecimento**. Fase 8 concluída em 12/11/2026 (produção: https://poll-chi-six.vercel.app).
+- Fase atual: **todas concluídas** (`v0.3.0`). Fase 10 concluída em 06/12/2026 (produção: https://poll-chi-six.vercel.app; checklist em `docs/producao.md`).
 
 ## Como trabalhar aqui
 
