@@ -14,7 +14,7 @@ ADMIN_EMAIL="admin@poll.test"
 USER_EMAIL="usuario@poll.test"
 PASSWORD="$(openssl rand -hex 16)"
 
-$SUPABASE start -x vector,postgres-meta,supavisor,imgproxy >/dev/null
+$SUPABASE start -x vector,postgres-meta,supavisor,imgproxy,mailpit >/dev/null
 eval "$($SUPABASE status -o env | grep -E '^(API_URL|PUBLISHABLE_KEY|SECRET_KEY)=')"
 
 create_user() {
