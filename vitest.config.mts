@@ -4,7 +4,7 @@ import { parse } from "dotenv";
 import { defineConfig } from "vitest/config";
 
 // Testes de integração usam Postgres real (banco poll_test do docker compose; serviço no CI).
-// Credenciais do projeto Supabase de teste: .env.test.local (local) ou secrets (CI).
+// Supabase de teste: .env.test.local (local) ou o passo scripts/ci/supabase-local.sh (CI).
 // Sem elas, só os testes com sessão real ficam de fora (no CI eles falham, não pulam).
 const localFile = ".env.test.local";
 const testEnv = {

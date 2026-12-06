@@ -26,7 +26,9 @@ Para o banco local, use `postgresql://poll:poll@localhost:5440/poll` nas duas va
 
 O login usa o Supabase Auth (GitHub e código de 6 dígitos por e-mail; os modelos "Magic Link" e "Confirm signup" do Supabase precisam mostrar `{{ .Token }}`). Preencha `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` e `ADMIN_EMAIL` no `.env`; o Supabase precisa ter `http://localhost:3000/api/auth/callback` entre as URLs de retorno. Só o e-mail em `ADMIN_EMAIL` vira administrador.
 
-Os testes de sessão real usam um projeto Supabase separado, só de teste: copie as variáveis `TEST_*` do `.env.example` para `.env.test.local`. Sem elas, esses testes são pulados localmente; no CI, faltar alguma é erro.
+O login também exige um servidor SMTP próprio no Supabase (o envio padrão do plano gratuito não deixa editar os modelos e só manda para a equipe); em produção usamos o Brevo.
+
+Os testes de sessão real usam um Supabase local (Docker, só login e API, em `supabase/config.jsonc`): `SUPABASE_BIN="npx supabase@3.5.0" bash scripts/ci/supabase-local.sh` sobe o Supabase, cria os dois usuários e imprime as variáveis `TEST_*` para o `.env.test.local`. Sem elas, esses testes são pulados localmente. No CI o mesmo script roda em cada execução, sem secrets.
 
 ## Comandos
 

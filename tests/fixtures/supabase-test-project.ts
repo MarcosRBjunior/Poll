@@ -1,6 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 
-// Projeto Supabase de teste, com login por senha e dois usuários criados à mão.
+// Supabase de teste (o local da CLI, ver scripts/ci/supabase-local.sh), com login por senha e dois usuários.
 export const testSupabase = {
   url: process.env.TEST_SUPABASE_URL,
   key: process.env.TEST_SUPABASE_PUBLISHABLE_KEY,
@@ -18,7 +18,7 @@ export const hasTestSupabase = [
 ].every((value) => typeof value === "string" && value !== "");
 
 if (!hasTestSupabase && process.env.CI) {
-  throw new Error("CI sem as credenciais do projeto Supabase de teste (secrets TEST_*).");
+  throw new Error("CI sem as variáveis TEST_*: o passo scripts/ci/supabase-local.sh rodou?");
 }
 
 /** Faz login de verdade no projeto de teste e devolve os cookies de sessão do @supabase/ssr. */

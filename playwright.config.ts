@@ -1,7 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 import { config } from "dotenv";
 
-// .env (banco) e .env.test.local (projeto Supabase de teste). No CI vêm das variáveis do job.
+// .env (banco) e .env.test.local (Supabase de teste). No CI vêm de scripts/ci/supabase-local.sh.
 config({ path: [".env.test.local", ".env"], quiet: true });
 
 // O servidor do E2E usa o projeto Supabase de teste, quando configurado.
