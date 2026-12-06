@@ -44,7 +44,7 @@ Cada decisão tem um ADR curto em [`docs/adr/`](docs/adr/README.md). As principa
 
 ## Arquitetura
 
-`app/` (rotas e páginas) → `features/*/service.ts` (regras) → `features/*/repository.ts` (único lugar com Prisma) → banco. Diagramas em [`docs/diagrams/`](docs/diagrams/): [arquitetura](docs/diagrams/arquitetura.md), [modelo de dados](docs/diagrams/modelo-de-dados.md) e [fluxos de resposta e login](docs/diagrams/fluxos.md).
+`app/` (rotas e páginas) → `features/*/service.ts` (regras) → `features/*/repository.ts` (único lugar com Prisma) → banco. Diagramas em [`docs/diagrams/`](docs/diagrams/): [arquitetura](docs/diagrams/arquitetura.md), [modelo de dados](docs/diagrams/modelo-de-dados.md) e [fluxos de resposta e login](docs/diagrams/fluxos.md). Os estados de pesquisa, envio e solicitação, com invariantes e as corridas já corrigidas, estão em [`docs/estados.md`](docs/estados.md).
 
 ```mermaid
 flowchart LR
