@@ -25,13 +25,6 @@ jobs:
           --health-cmd "pg_isready -U poll" --health-interval 5s --health-timeout 3s --health-retries 10
     env:
       TEST_DATABASE_URL: postgresql://poll:poll@localhost:5432/poll_test
-      # Projeto Supabase de teste (login por senha, dois usuários criados à mão).
-      TEST_SUPABASE_URL: ${{ secrets.TEST_SUPABASE_URL }}
-      TEST_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.TEST_SUPABASE_PUBLISHABLE_KEY }}
-      TEST_ADMIN_EMAIL: ${{ secrets.TEST_ADMIN_EMAIL }}
-      TEST_ADMIN_PASSWORD: ${{ secrets.TEST_ADMIN_PASSWORD }}
-      TEST_USER_EMAIL: ${{ secrets.TEST_USER_EMAIL }}
-      TEST_USER_PASSWORD: ${{ secrets.TEST_USER_PASSWORD }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -39,6 +32,12 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # Supabase local só com login e API: os testes de sessão real entram nele com senha.
+      # Exporta TEST_* (e NEXT_PUBLIC_*) para os passos seguintes; não usa secrets.
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.5.0
+      - run: bash scripts/ci/supabase-local.sh
       - run: npm run lint
       - run: npm run format:check
       - run: npm run typecheck
@@ -82,17 +81,7 @@ jobs:
     env:
       DATABASE_URL: postgresql://poll:poll@localhost:5432/poll
       DIRECT_URL: postgresql://poll:poll@localhost:5432/poll
-      # O app do E2E usa o projeto de teste; NEXT_PUBLIC_* entram no build.
-      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.TEST_SUPABASE_URL }}
-      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.TEST_SUPABASE_PUBLISHABLE_KEY }}
-      ADMIN_EMAIL: ${{ secrets.TEST_ADMIN_EMAIL }}
       RESPONDENT_KEY_SECRET: segredo-de-teste-do-e2e-com-32-caracteres-ou-mais
-      TEST_SUPABASE_URL: ${{ secrets.TEST_SUPABASE_URL }}
-      TEST_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.TEST_SUPABASE_PUBLISHABLE_KEY }}
-      TEST_ADMIN_EMAIL: ${{ secrets.TEST_ADMIN_EMAIL }}
-      TEST_ADMIN_PASSWORD: ${{ secrets.TEST_ADMIN_PASSWORD }}
-      TEST_USER_EMAIL: ${{ secrets.TEST_USER_EMAIL }}
-      TEST_USER_PASSWORD: ${{ secrets.TEST_USER_PASSWORD }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -100,6 +89,11 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # O app do E2E usa o Supabase local; o script exporta NEXT_PUBLIC_* antes do build.
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.5.0
+      - run: bash scripts/ci/supabase-local.sh
       # Os pacotes do Ubuntu às vezes não baixam no runner; o navegador sozinho basta,
       # porque a imagem do GitHub já traz as bibliotecas do Chrome.
       - run: timeout 240 npx playwright install --with-deps chromium || npx playwright install chromium

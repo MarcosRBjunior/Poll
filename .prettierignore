@@ -9,3 +9,6 @@ CLAUDE.md
 docs/
 AGENTS.md
 src/generated
+
+# Gerado pela CLI do Supabase
+supabase/
