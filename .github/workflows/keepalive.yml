@@ -1,0 +1,25 @@
+name: Manter produção acordada
+
+# O Supabase gratuito hiberna o projeto parado; a primeira requisição depois disso falha
+# (visto em 06/12/2026: login com erro 526 até o projeto acordar). Um acesso por dia evita.
+on:
+  schedule:
+    - cron: "17 9 * * *" # 06:17 em Brasília
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    name: Acessa o app e o login
+    runs-on: ubuntu-latest
+    steps:
+      - name: App (/api/health consulta o banco)
+        run: curl -fsS --retry 3 --retry-delay 20 https://poll-chi-six.vercel.app/api/health
+      - name: Supabase Auth
+        # Sem chave: a resposta é 401, mas a requisição chega ao projeto e o mantém ativo.
+        run: |
+          code=$(curl -sS -o /dev/null -w "%{http_code}" --retry 3 --retry-delay 20 \
+            https://isjjenjfqhxnawscctab.supabase.co/auth/v1/health)
+          echo "Supabase respondeu $code"
+          case "$code" in 2*|401) ;; *) exit 1 ;; esac
