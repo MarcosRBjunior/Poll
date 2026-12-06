@@ -276,12 +276,14 @@ export async function exportResponses(
   const columns = columnsOf(survey);
 
   async function* chunks() {
-    yield CSV_BOM +
+    yield (
+      CSV_BOM +
       csvRow([
         "Resposta",
         "Enviada em",
         ...columns.map((c) => (c.archived ? `${c.title} (removida)` : c.title)),
-      ]);
+      ])
+    );
     for await (const batch of iterateResponses(survey.id)) {
       yield batch
         .map((row) => {
