@@ -326,11 +326,20 @@ export async function changeStatus(
 
 /** Exclusão lógica (RN-19). */
 export async function softDeleteSurvey(surveyId: string): Promise<boolean> {
-  const { count } = await getDb().survey.updateMany({
-    where: { id: surveyId, deletedAt: null },
-    data: { deletedAt: new Date() },
+  return getDb().$transaction(async (tx) => {
+    const { count } = await tx.survey.updateMany({
+      where: { id: surveyId, deletedAt: null },
+      data: { deletedAt: new Date() },
+    });
+    if (count === 0) return false;
+    // A solicitação aceita perderia a saída (nunca chegaria a DONE): volta para análise,
+    // sem pesquisa ligada, e o administrador cria outra ou recusa (decisão de 06/12/2026).
+    await tx.surveyRequest.updateMany({
+      where: { surveyId, status: "ACCEPTED" },
+      data: { status: "IN_REVIEW", surveyId: null },
+    });
+    return true;
   });
-  return count === 1;
 }
 
 export type SurveyListFilters = {

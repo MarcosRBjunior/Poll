@@ -2,11 +2,10 @@ import { AppError } from "@/lib/errors";
 import { startOfTodayInAppZone } from "@/lib/format";
 import { pageQuerySchema, skipFor, type Page } from "@/lib/pagination";
 import {
-  countRequestsSince,
   findMyRequests,
   findRequest,
   findRequestQueue,
-  insertRequest,
+  insertRequestWithinLimit,
   updateRequest,
   type MyRequestRow,
   type QueueRow,
@@ -54,7 +53,11 @@ export async function createRequest(
 ): Promise<MyRequest> {
   const input = requestInputSchema.parse(body);
   const dayStart = startOfTodayInAppZone(now);
-  if ((await countRequestsSince(requesterId, dayStart)) >= DAILY_REQUEST_LIMIT) {
+  const created = await insertRequestWithinLimit(requesterId, input, now, {
+    since: dayStart,
+    max: DAILY_REQUEST_LIMIT,
+  });
+  if (!created) {
     const retryAfter = Math.ceil((dayStart.getTime() + DAY_MS - now.getTime()) / 1000);
     throw new AppError(
       "RATE_LIMITED",
@@ -63,7 +66,7 @@ export async function createRequest(
       { retryAfter },
     );
   }
-  return toMine(await insertRequest(requesterId, input, now));
+  return toMine(created);
 }
 
 /** Minhas solicitações (`GET /api/v1/survey-requests/mine`): só as próprias (RN-22). */
