@@ -25,16 +25,20 @@ describe("CT-01: gravação atômica (RF-04)", () => {
   it("falha no meio da gravação não deixa resposta, respostas nem seleções", async () => {
     const s = await createPublishedSurvey();
     // A segunda resposta aponta para uma opção inexistente: a FK falha depois da primeira.
+    // `verify` aceita tudo de propósito, para a falha vir do banco no meio da gravação.
     await expect(
-      insertResponse({
-        surveyId: s.survey.id,
-        respondentKey: "a".repeat(64),
-        idempotencyKey: randomUUID(),
-        answers: [
-          { questionId: s.q.project.id, text: "Poll" },
-          { questionId: s.q.framework.id, optionIds: ["opcao-que-nao-existe"] },
-        ],
-      }),
+      insertResponse(
+        {
+          surveyId: s.survey.id,
+          respondentKey: "a".repeat(64),
+          idempotencyKey: randomUUID(),
+          answers: [
+            { questionId: s.q.project.id, text: "Poll" },
+            { questionId: s.q.framework.id, optionIds: ["opcao-que-nao-existe"] },
+          ],
+        },
+        () => {},
+      ),
     ).rejects.toThrow();
     expect(await db.surveyResponse.count()).toBe(0);
     expect(await db.answer.count()).toBe(0);

@@ -13,6 +13,7 @@ import {
   findSurveyForEdit,
   groupBelongsTo,
   insertSurvey,
+  isMissingGroup,
   isSlugConflict,
   publishDraft,
   RequestUnavailableError,
@@ -116,6 +117,14 @@ async function assertGroup(adminId: string, groupId: string | null | undefined) 
   }
 }
 
+/** O grupo sumiu depois de `assertGroup` (excluído em outra aba): o mesmo 422 no campo. */
+function groupGone(error: unknown): never {
+  if (!isMissingGroup(error)) throw error;
+  throw new AppError("VALIDATION_ERROR", "Há campos inválidos.", [
+    { path: "groupId", message: "Grupo não encontrado." },
+  ]);
+}
+
 /** Slug livre a partir do título: `base`, `base-2`, `base-3`… (RN-20). */
 async function availableSlug(title: string, currentSlug?: string): Promise<string> {
   const base = slugify(title).slice(0, 120) || "pesquisa";
@@ -177,7 +186,7 @@ export async function createSurvey(adminId: string, body: unknown): Promise<Surv
       ),
     );
   } catch (error) {
-    if (!(error instanceof RequestUnavailableError)) throw error;
+    if (!(error instanceof RequestUnavailableError)) groupGone(error);
     // RF-22: a solicitação precisa estar aberta e sem outra pesquisa ligada.
     throw new AppError("INVALID_TRANSITION", "Esta solicitação não está mais aberta.", [
       { path: "requestId", message: "A solicitação já foi atendida, recusada ou não existe." },
@@ -204,20 +213,26 @@ export async function updateSurvey(
   body: unknown,
 ): Promise<SurveyDetail> {
   const { version, ...input } = surveyUpdateSchema.parse(body);
-  const survey = await loadOwnSurvey(adminId, surveyId);
-  if (version !== survey.version) throw versionConflict();
   await assertGroup(adminId, input.groupId);
 
-  const plan = buildPlan(survey, input, version);
-  // O slug acompanha o título até a primeira publicação (RN-20).
-  const run = async () => {
-    if (!survey.publishedAt && input.title !== survey.title) {
-      plan.survey.slug = await availableSlug(input.title, survey.slug);
-    }
-    return applySurveyUpdate(plan);
-  };
-  if (!(await withSlugRetry(run))) throw versionConflict();
-  return getSurveyDetail(adminId, surveyId);
+  // O plano sai de um retrato. Se uma resposta chegou ou a pesquisa foi publicada entre a
+  // leitura e a gravação, o banco avisa (`stale`) e o plano é refeito com o retrato novo:
+  // aí a troca de tipo vira 422 e a remoção vira arquivamento (docs/estados.md, E2 e E3).
+  for (let attempt = 1; ; attempt++) {
+    const survey = await loadOwnSurvey(adminId, surveyId);
+    if (version !== survey.version) throw versionConflict();
+    const plan = buildPlan(survey, input, version);
+    // O slug acompanha o título até a primeira publicação (RN-20).
+    const run = async () => {
+      if (!survey.publishedAt && input.title !== survey.title) {
+        plan.survey.slug = await availableSlug(input.title, survey.slug);
+      }
+      return applySurveyUpdate(plan);
+    };
+    const result = await withSlugRetry(run).catch(groupGone);
+    if (result === "saved") return getSurveyDetail(adminId, surveyId);
+    if (result === "version" || attempt === 3) throw versionConflict();
+  }
 }
 
 const versionConflict = () =>
@@ -287,6 +302,11 @@ function buildPlan(
 
   if (invalid.length) throw new AppError("VALIDATION_ERROR", "Há campos inválidos.", invalid);
   if (blocked.length) throw editNotAllowed(blocked);
+  // Publicada ou encerrada continua publicável (decisão de 06/12/2026, docs/estados.md).
+  if (survey.status !== "DRAFT") {
+    const problems = publishProblems(input);
+    if (problems.length) throw notPublishable(problems);
+  }
 
   // Itens que saíram: com respostas são arquivados (resultados antigos continuam no painel).
   const removedQuestions = [...activeQuestions.values()].filter((q) => !keptQuestionIds.has(q.id));
@@ -297,6 +317,7 @@ function buildPlan(
   return {
     surveyId: survey.id,
     expectedVersion: version,
+    basedOn: { status: survey.status, responseCount: survey.responseCount },
     survey: {
       title: input.title,
       description: input.description,
@@ -321,7 +342,19 @@ const invalidTransition = (message: string) => new AppError("INVALID_TRANSITION"
  * Revalida a pesquisa inteira antes de publicar (RN-01, RN-02). Os caminhos seguem a
  * ordem das perguntas ativas, a mesma do construtor, para o erro aparecer no campo.
  */
-function publishProblems(survey: EditSurveyRecord): ErrorDetail[] {
+type Publishable = {
+  title: string;
+  questions: {
+    type: EditSurveyRecord["questions"][number]["type"];
+    archivedAt?: Date | null;
+    options: { label: string; archivedAt?: Date | null }[];
+  }[];
+};
+
+const notPublishable = (problems: ErrorDetail[]) =>
+  new AppError("NOT_PUBLISHABLE", "A pesquisa ainda não pode ser publicada.", problems);
+
+function publishProblems(survey: Publishable): ErrorDetail[] {
   const problems: ErrorDetail[] = [];
   if (survey.title.trim().length < 3) {
     problems.push({ path: "title", message: "Use pelo menos 3 caracteres no título." });
@@ -354,12 +387,12 @@ export async function publishSurvey(adminId: string, surveyId: string): Promise<
     );
   }
   const problems = publishProblems(survey);
-  if (problems.length) {
-    throw new AppError("NOT_PUBLISHABLE", "A pesquisa ainda não pode ser publicada.", problems);
-  }
+  if (problems.length) throw notPublishable(problems);
   const publishedAt = new Date();
   // Na mesma transação, a solicitação ligada vai a DONE (RN-22).
-  if (!(await publishDraft(survey.id, publishedAt))) {
+  const result = await publishDraft(survey.id, survey.version, publishedAt);
+  if (result === "version") throw versionConflict();
+  if (result === "status") {
     throw invalidTransition("O status da pesquisa mudou. Recarregue a página.");
   }
   return { status: "PUBLISHED", publishedAt, publicPath: `/s/${survey.slug}` };

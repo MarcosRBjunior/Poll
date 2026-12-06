@@ -107,6 +107,9 @@ function rejectIssues(issues: AnswerIssue[]): never {
   throw new AppError(code, issueMessages[code as AnswerIssue["code"]], details);
 }
 
+const surveyClosed = () =>
+  new AppError("SURVEY_CLOSED", "Esta pesquisa não aceita mais respostas.");
+
 const alreadyResponded = () =>
   new AppError("ALREADY_RESPONDED", "Você já respondeu esta pesquisa.");
 
@@ -121,9 +124,7 @@ export async function submitResponse(input: SubmitInput): Promise<SubmitResult> 
 
   const body = submitBodySchema.parse(input.body);
 
-  if (survey.status === "CLOSED") {
-    throw new AppError("SURVEY_CLOSED", "Esta pesquisa não aceita mais respostas.");
-  }
+  if (survey.status === "CLOSED") throw surveyClosed();
 
   const existing = await findResponseByIdempotencyKey(body.idempotencyKey);
   if (existing) {
@@ -143,24 +144,31 @@ export async function submitResponse(input: SubmitInput): Promise<SubmitResult> 
     throw alreadyResponded();
   }
 
-  const issues = checkAnswers(survey.questions, body.answers);
-  if (issues.length) rejectIssues(issues);
-
   try {
-    const saved = await insertResponse({
-      surveyId: survey.id,
-      respondentKey,
-      userId: input.userId ?? null,
-      idempotencyKey: body.idempotencyKey,
-      // Pergunta opcional em branco não vira Answer (RN-07: vazio é não respondida).
-      answers: body.answers
-        .map((a) => ({
-          questionId: a.questionId,
-          optionIds: a.optionIds?.length ? a.optionIds : undefined,
-          text: a.text?.trim() || undefined,
-        }))
-        .filter((a) => a.optionIds || a.text),
-    });
+    const saved = await insertResponse(
+      {
+        surveyId: survey.id,
+        respondentKey,
+        userId: input.userId ?? null,
+        idempotencyKey: body.idempotencyKey,
+        // Pergunta opcional em branco não vira Answer (RN-07: vazio é não respondida).
+        answers: body.answers
+          .map((a) => ({
+            questionId: a.questionId,
+            optionIds: a.optionIds?.length ? a.optionIds : undefined,
+            text: a.text?.trim() || undefined,
+          }))
+          .filter((a) => a.optionIds || a.text),
+      },
+      // Passos 4, 7 e 8 de novo, contra a pesquisa travada: entre a leitura acima e a
+      // gravação ela pode ter sido encerrada, excluída ou editada (docs/estados.md, E1).
+      (live) => {
+        if (!live || live.deletedAt || live.status === "DRAFT") throw notFound();
+        if (live.status === "CLOSED") throw surveyClosed();
+        const issues = checkAnswers(live.questions, body.answers);
+        if (issues.length) rejectIssues(issues);
+      },
+    );
     return { ...saved, created: true };
   } catch (error) {
     // Dois envios simultâneos: o banco decide quem chegou primeiro (UNIQUE). Com a mesma
