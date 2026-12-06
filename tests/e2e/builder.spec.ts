@@ -60,12 +60,17 @@ test.describe("construtor de pesquisas (T06)", () => {
     ).toBeVisible();
     await question(page, 3).getByLabel("Máximo de opções (opcional)", { exact: true }).fill("2");
 
-    // RF-05 (2): o preview usa os componentes do formulário público.
+    // RF-05 (2): o preview usa os componentes do formulário público. Em tela estreita ele
+    // fica atrás do botão "Ver preview" (US-8.3, 360 px).
     const preview = page.locator("#builder-preview");
+    const toggle = page.getByRole("button", { name: "Ver preview" });
+    const narrow = await toggle.isVisible();
+    if (narrow) await toggle.click();
     await expect(preview.getByRole("heading", { name: title })).toBeVisible();
     await expect(preview.getByRole("radio", { name: "React" })).toBeVisible();
     await expect(preview.getByRole("checkbox", { name: "Bun" })).toBeVisible();
     await expect(preview.getByText("Escolha até 2 opções.")).toBeVisible();
+    if (narrow) await page.getByRole("button", { name: "Voltar para a edição" }).click();
 
     // RF-06 (1): reordenar atualiza o preview na hora.
     const order = async () => {
