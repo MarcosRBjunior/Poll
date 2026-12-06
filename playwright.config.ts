@@ -32,7 +32,15 @@ export default defineConfig({
   retries: process.env.CI ? 2 : 0,
   reporter: process.env.CI ? "github" : "list",
   use: { baseURL, trace: "on-first-retry" },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  projects: [
+    { name: "chromium", use: { ...devices["Desktop Chrome"] } },
+    // US-8.3: as jornadas principais (CT-13, CT-14, CT-15) e o construtor (T06) também a 360 px.
+    {
+      name: "celular-360",
+      use: { ...devices["Desktop Chrome"], viewport: { width: 360, height: 780 }, hasTouch: true },
+      grep: /CT-1[345]|construtor de pesquisas/,
+    },
+  ],
   webServer: {
     command: serverCommand,
     url: `${baseURL}/api/health`,
