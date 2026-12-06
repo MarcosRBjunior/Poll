@@ -120,7 +120,7 @@
   // Email testing server. Emails sent with the local dev setup are not actually sent - rather, they
   // are monitored, and you can view the emails that would have been sent from the web interface.
   "local_smtp": {
-    "enabled": false,
+    "enabled": true,
     // Port to use for the email testing server web interface.
     "port": 54324,
     // Uncomment to expose additional ports for testing user applications that send emails.
@@ -228,7 +228,7 @@
 
     "rate_limit": {
       // Number of emails that can be sent per hour. Requires auth.email.smtp to be enabled.
-      "email_sent": 2,
+      "email_sent": 30,
       // Number of SMS messages that can be sent per hour. Requires auth.sms to be enabled.
       "sms_sent": 30,
       // Number of anonymous sign-ins that can be made per hour per IP address. Requires enable_anonymous_sign_ins = true.
@@ -281,6 +281,18 @@
       //   "admin_email": "admin@email.com",
       //   "sender_name": "Admin"
       // },
+
+      // Mesmo modelo da produção: só o código, sem link (D-01).
+      "template": {
+        "magic_link": {
+          "subject": "Seu código de acesso ao Poll",
+          "content_path": "./supabase/templates/codigo.html"
+        },
+        "confirmation": {
+          "subject": "Seu código de acesso ao Poll",
+          "content_path": "./supabase/templates/codigo.html"
+        }
+      },
 
       // Uncomment to customize email template
       // "template": {
