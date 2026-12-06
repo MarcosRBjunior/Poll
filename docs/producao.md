@@ -53,9 +53,9 @@ A entrada de `localhost` serve para desenvolver contra o Supabase de produção.
 
 | Item | Situação |
 | --- | --- |
-| Chaves de acesso pessoais do Supabase usadas na construção (`poll-restore`, `poll-cli`, `poll-smtp`) | ⬜ **Revogar** em supabase.com/dashboard/account/tokens |
-| Projeto Supabase `poll-test` | ⬜ Pausado e sem uso desde que o CI passou a usar o Supabase local (ADR 0020). Pode ser apagado |
-| Secrets `TEST_*` do GitHub | ⬜ Sem uso pelo mesmo motivo. Podem ser apagados |
+| Chaves de acesso pessoais do Supabase usadas na construção (`poll-restore`, `poll-cli`, `poll-smtp`) | ⬜ **Revogar** em supabase.com/dashboard/account/tokens (as cópias locais já foram apagadas) |
+| Projeto Supabase `poll-test` | ✅ Apagado em 06/12/2026; o CI usa o Supabase local (ADR 0020) |
+| Secrets `TEST_*` do GitHub | ✅ Apagados em 06/12/2026 |
 | Verificação em duas etapas na Vercel | ⬜ Recomendada |
 
 Legenda: ✅ conferido · ⬜ ação do dono do projeto · ⚠️ limitação aceita · ℹ️ informativo · ➖ não se aplica
