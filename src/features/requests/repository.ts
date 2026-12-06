@@ -2,10 +2,6 @@ import type { Prisma } from "@/generated/prisma/client";
 import { getDb } from "@/lib/db";
 import type { RequestInput, RequestStatus } from "./schemas";
 
-export function countRequestsSince(requesterId: string, since: Date): Promise<number> {
-  return getDb().surveyRequest.count({ where: { requesterId, createdAt: { gte: since } } });
-}
-
 const mineSelect = {
   id: true,
   topic: true,
@@ -17,15 +13,29 @@ const mineSelect = {
 
 export type MyRequestRow = Prisma.SurveyRequestGetPayload<{ select: typeof mineSelect }>;
 
-/** `createdAt` vem do serviço: o mesmo instante usado para contar o limite do dia. */
-export function insertRequest(
+/**
+ * Grava a solicitação se o usuário ainda não chegou a `limit` desde `since`; senão devolve
+ * `null`. Contar e inserir acontecem sob uma trava por usuário (`pg_advisory_xact_lock`,
+ * solta no fim da transação): pedidos simultâneos esperam um ao outro em vez de lerem a
+ * mesma contagem e passarem juntos do limite (docs/estados.md, E5).
+ * `createdAt` vem do serviço: o mesmo instante usado para calcular o dia.
+ */
+export function insertRequestWithinLimit(
   requesterId: string,
   data: RequestInput,
   createdAt: Date,
-): Promise<MyRequestRow> {
-  return getDb().surveyRequest.create({
-    data: { ...data, requesterId, createdAt },
-    select: mineSelect,
+  limit: { since: Date; max: number },
+): Promise<MyRequestRow | null> {
+  return getDb().$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`survey-request:${requesterId}`}))`;
+    const count = await tx.surveyRequest.count({
+      where: { requesterId, createdAt: { gte: limit.since } },
+    });
+    if (count >= limit.max) return null;
+    return tx.surveyRequest.create({
+      data: { ...data, requesterId, createdAt },
+      select: mineSelect,
+    });
   });
 }
 

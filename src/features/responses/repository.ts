@@ -71,27 +71,57 @@ export type NewResponse = {
   answers: { questionId: string; text?: string; optionIds?: string[] }[];
 };
 
+/** Status e estrutura ativa da pesquisa no instante da gravação, já com a trava. */
+export type LiveSurvey = Pick<SurveyRecord, "status" | "deletedAt" | "questions">;
+
 /**
  * Grava a resposta, uma Answer por pergunta respondida e uma AnswerSelection por opção,
- * numa única escrita aninhada: o Prisma a executa numa transação (RF-04).
+ * numa única transação (RF-04).
+ *
+ * Antes de gravar, trava a linha da pesquisa em modo compartilhado e relê status e
+ * estrutura: encerrar, excluir, publicar e salvar mudam essa linha, então esperam este
+ * envio terminar (ou este espera o deles) e a validação nunca usa um retrato velho.
+ * `verify` é do serviço e lança o erro de domínio, que desfaz a transação.
  */
-export function insertResponse(data: NewResponse): Promise<ResponseRecord> {
-  return getDb().surveyResponse.create({
-    data: {
-      surveyId: data.surveyId,
-      respondentKey: data.respondentKey,
-      userId: data.userId ?? null,
-      idempotencyKey: data.idempotencyKey,
-      answers: {
-        create: data.answers.map((answer) => ({
-          questionId: answer.questionId,
-          textValue: answer.text ?? null,
-          selections: { create: (answer.optionIds ?? []).map((optionId) => ({ optionId })) },
-        })),
-      },
+export function insertResponse(
+  data: NewResponse,
+  verify: (survey: LiveSurvey | null) => void,
+): Promise<ResponseRecord> {
+  return getDb().$transaction(
+    async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM "Survey" WHERE "id" = ${data.surveyId} FOR SHARE`;
+      verify(
+        await tx.survey.findUnique({
+          where: { id: data.surveyId },
+          select: {
+            status: true,
+            deletedAt: true,
+            questions: surveySelect.questions,
+          },
+        }),
+      );
+      return tx.surveyResponse.create({
+        data: {
+          surveyId: data.surveyId,
+          respondentKey: data.respondentKey,
+          userId: data.userId ?? null,
+          idempotencyKey: data.idempotencyKey,
+          answers: {
+            create: data.answers.map((answer) => ({
+              questionId: answer.questionId,
+              textValue: answer.text ?? null,
+              selections: {
+                create: (answer.optionIds ?? []).map((optionId) => ({ optionId })),
+              },
+            })),
+          },
+        },
+        select: { id: true, surveyId: true, submittedAt: true },
+      });
     },
-    select: { id: true, surveyId: true, submittedAt: true },
-  });
+    // Espera um salvamento grande do administrador terminar em vez de falhar.
+    { maxWait: 5_000, timeout: 15_000 },
+  );
 }
 
 /** Qual UNIQUE de SurveyResponse um envio concorrente violou, se foi o caso. */

@@ -65,6 +65,8 @@ export type EditSurveyRecord = Omit<EditRow, "_count" | "questions" | "request">
   questions: EditQuestion[];
 };
 
+type SurveyStatus = EditSurveyRecord["status"];
+
 export async function findSurveyForEdit(id: string): Promise<EditSurveyRecord | null> {
   const row = await getDb().survey.findUnique({ where: { id }, select: editSelect });
   if (!row) return null;
@@ -165,27 +167,39 @@ export async function insertSurvey(data: NewSurvey, requestId?: string): Promise
 
 /**
  * Publica o rascunho e, na mesma transação, conclui a solicitação ligada que estava
- * aceita (RN-22). Devolve `false` se o status já tinha mudado.
+ * aceita (RN-22). Só publica a `version` que o serviço validou (RN-01, RN-02): se outra aba
+ * salvou no meio, devolve `version`; se o status já tinha mudado, `status`.
  */
-export async function publishDraft(surveyId: string, publishedAt: Date): Promise<boolean> {
+export async function publishDraft(
+  surveyId: string,
+  expectedVersion: number,
+  publishedAt: Date,
+): Promise<"published" | "status" | "version"> {
   return getDb().$transaction(async (tx) => {
     const { count } = await tx.survey.updateMany({
-      where: { id: surveyId, status: "DRAFT", deletedAt: null },
+      where: { id: surveyId, status: "DRAFT", deletedAt: null, version: expectedVersion },
       data: { status: "PUBLISHED", publishedAt },
     });
-    if (count === 0) return false;
+    if (count === 0) {
+      const current = await tx.survey.findUnique({
+        where: { id: surveyId },
+        select: { status: true, deletedAt: true },
+      });
+      return current?.status === "DRAFT" && !current.deletedAt ? "version" : "status";
+    }
     await tx.surveyRequest.updateMany({
       where: { surveyId, status: "ACCEPTED" },
       data: { status: "DONE" },
     });
-    return true;
+    return "published";
   });
 }
 
-/** Plano de edição montado pelo serviço; aqui só é executado (RN-11, RN-13, RN-17). */
 export type SurveyUpdatePlan = {
   surveyId: string;
   expectedVersion: number;
+  /** O retrato do qual o plano saiu: se o banco mudou, o plano não vale mais. */
+  basedOn: { status: SurveyStatus; responseCount: number };
   survey: SurveyData;
   archiveQuestionIds: string[];
   deleteQuestionIds: string[];
@@ -200,16 +214,34 @@ export type SurveyUpdatePlan = {
 };
 
 /**
- * Aplica o plano numa transação. Devolve `false` se a `version` mudou nesse meio-tempo
- * (outra aba salvou primeiro) e nada é gravado.
+ * - `version`: outra aba salvou primeiro (ou a pesquisa foi excluída).
+ * - `stale`: a versão bate, mas o plano saiu de um retrato velho. Uma resposta chegou (o
+ *   modo restrito e o "apagar ou arquivar" mudam, RN-11) ou o status mudou (o slug fica
+ *   fixo e a RN-01 passa a valer, RN-20). O serviço monta o plano de novo.
  */
-export function applySurveyUpdate(plan: SurveyUpdatePlan): Promise<boolean> {
+export type SurveyUpdateResult = "saved" | "version" | "stale";
+
+/**
+ * Aplica o plano numa transação. Trava a linha da pesquisa antes de conferir: envios,
+ * publicação e outros salvamentos esperam, então o que foi conferido continua valendo até
+ * o fim. Fora de `saved`, nada é gravado.
+ */
+export function applySurveyUpdate(plan: SurveyUpdatePlan): Promise<SurveyUpdateResult> {
   return getDb().$transaction(async (tx) => {
-    const updated = await tx.survey.updateMany({
-      where: { id: plan.surveyId, version: plan.expectedVersion, deletedAt: null },
+    const [current] = await tx.$queryRaw<
+      { version: number; status: SurveyStatus; deletedAt: Date | null }[]
+    >`SELECT "version", "status", "deletedAt" FROM "Survey" WHERE "id" = ${plan.surveyId} FOR UPDATE`;
+    if (!current || current.deletedAt || current.version !== plan.expectedVersion) {
+      return "version";
+    }
+    const responseCount = await tx.surveyResponse.count({ where: { surveyId: plan.surveyId } });
+    if (current.status !== plan.basedOn.status || responseCount !== plan.basedOn.responseCount) {
+      return "stale";
+    }
+    await tx.survey.update({
+      where: { id: plan.surveyId },
       data: { ...plan.survey, version: { increment: 1 } },
     });
-    if (updated.count === 0) return false;
 
     const now = new Date();
     if (plan.archiveOptionIds.length) {
@@ -254,8 +286,17 @@ export function applySurveyUpdate(plan: SurveyUpdatePlan): Promise<boolean> {
         else await tx.questionOption.create({ data: { ...option, questionId } });
       }
     }
-    return true;
+    return "saved";
   }, updateTransactionOptions);
+}
+
+/** O grupo escolhido foi excluído entre a checagem e a gravação (FK de `groupId`). */
+export function isMissingGroup(error: unknown): boolean {
+  return (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === "P2003" &&
+    JSON.stringify(error.meta ?? {}).includes("groupId")
+  );
 }
 
 /** O slug pedido já foi usado por outra pesquisa (corrida entre dois salvamentos). */
@@ -266,8 +307,6 @@ export function isSlugConflict(error: unknown): boolean {
     JSON.stringify(error.meta ?? {}).includes("slug")
   );
 }
-
-type SurveyStatus = EditSurveyRecord["status"];
 
 /**
  * Muda o status só se ele ainda for um dos `from` (RN-15). Devolve `false` se outra
@@ -287,11 +326,20 @@ export async function changeStatus(
 
 /** Exclusão lógica (RN-19). */
 export async function softDeleteSurvey(surveyId: string): Promise<boolean> {
-  const { count } = await getDb().survey.updateMany({
-    where: { id: surveyId, deletedAt: null },
-    data: { deletedAt: new Date() },
+  return getDb().$transaction(async (tx) => {
+    const { count } = await tx.survey.updateMany({
+      where: { id: surveyId, deletedAt: null },
+      data: { deletedAt: new Date() },
+    });
+    if (count === 0) return false;
+    // A solicitação aceita perderia a saída (nunca chegaria a DONE): volta para análise,
+    // sem pesquisa ligada, e o administrador cria outra ou recusa (decisão de 06/12/2026).
+    await tx.surveyRequest.updateMany({
+      where: { surveyId, status: "ACCEPTED" },
+      data: { status: "IN_REVIEW", surveyId: null },
+    });
+    return true;
   });
-  return count === 1;
 }
 
 export type SurveyListFilters = {
