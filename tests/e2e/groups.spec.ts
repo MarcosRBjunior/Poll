@@ -57,8 +57,11 @@ test.describe("grupos (T08, RF-16)", () => {
       // Ligar a pesquisa ao grupo pelo construtor (critério 1).
       await page.goto(`/admin/surveys/${survey.id}/edit`);
       // Escolher antes da hidratação se perde: repete até o construtor marcar a alteração.
+      // Volta para "sem grupo" antes, senão repetir a mesma opção não gera evento de mudança.
+      const groupSelect = page.getByLabel("Grupo (opcional)");
       await expect(async () => {
-        await page.getByLabel("Grupo (opcional)").selectOption({ label: renamed });
+        await groupSelect.selectOption({ index: 0 });
+        await groupSelect.selectOption({ label: renamed });
         await expect(page.getByText("Há alterações não salvas.")).toBeVisible({ timeout: 1_000 });
       }).toPass();
       await page.getByRole("button", { name: "Salvar", exact: true }).click();
