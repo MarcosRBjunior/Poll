@@ -35,7 +35,7 @@
     "next": "16.4.6",
     "pg": "^8.23.1",
     "react": "19.3.1",
-    "react-chartjs-2": "^5.3.1",
+    "react-chartjs-2": "^6.0.0",
     "react-dom": "19.3.1",
     "react-hook-form": "^7.93.0",
     "zod": "^4.6.7"
